@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tree</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Urbanist&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; background: #fff; color: #000; font-family: 'Urbanist', sans-serif; }
+    .back { display: inline-block; margin: 16px; color: #888; font-size: 12px; text-decoration: none; }
+    .project { display: flex; align-items: flex-end; gap: 16px; margin: 16px; }
+    .project img { display: block; max-width: min(75vw, 1200px); max-height: 85vh; height: auto; width: auto; }
+    .project iframe { display: block; border: 0; width: min(75vw, 1200px, calc(85vh * 1200 / 675)); aspect-ratio: 1200 / 675; }
+    .meta { color: #888; font-size: 12px; line-height: 1.5; }
+    .meta a { color: inherit; }
+    @media (max-width: 600px) {
+      .project { flex-direction: column; align-items: flex-start; }
+      .project img, .project iframe { max-width: 100%; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <a class="back" href="../">&larr; back</a>
+  <figure class="project">
+    <img src="../posts/tree.png" alt="tree">
+    <figcaption class="meta">
+      <div class="meta-title">tree</div>
+      <div class="meta-date">November 27, 2021</div>
+      <div class="meta-dimensions">13.9 x 21.6 cm</div>
+      <div class="meta-medium">ink on paper</div>
+      <div class="meta-source">me</div>
+    </figcaption>
+  </figure>
+</body>
+</html>
