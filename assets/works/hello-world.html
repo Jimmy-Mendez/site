@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hello World</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@300;800&display=swap" rel="stylesheet">
+  <style>
+    html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    canvas { display: block; width: 100%; max-height: 100%; aspect-ratio: 16 / 9; object-fit: contain; cursor: none; touch-action: none; }
+    .hint { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; font: 300 12px 'Urbanist', sans-serif; letter-spacing: .3em; color: #9a968f; opacity: 0; transition: opacity 2s; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hint" id="hint">MOVE · CLICK</div>
+<script>
+// First Light — particles hidden in darkness, revealed by light, drawn into words.
+const W = 1200, H = 675;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+canvas.width = W * dpr; canvas.height = H * dpr;
+ctx.scale(dpr, dpr);
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// Sample target points from the rendered text.
+function sampleText(text) {
+  const off = document.createElement('canvas');
+  off.width = W; off.height = H;
+  const o = off.getContext('2d');
+  o.fillStyle = '#fff';
+  o.textAlign = 'center'; o.textBaseline = 'middle';
+  let size = 210;
+  o.font = `800 ${size}px Urbanist, sans-serif`;
+  while (o.measureText(text).width > W * 0.86) { size -= 4; o.font = `800 ${size}px Urbanist, sans-serif`; }
+  o.fillText(text, W / 2, H / 2);
+  const data = o.getImageData(0, 0, W, H).data;
+  const pts = [], step = 5;
+  for (let y = 0; y < H; y += step)
+    for (let x = 0; x < W; x += step)
+      if (data[(y * W + x) * 4 + 3] > 128) pts.push([x + (Math.random() - .5) * 2, y + (Math.random() - .5) * 2]);
+  return pts;
+}
+
+let particles = [];
+function build() {
+  particles = sampleText('Hello World').map(([tx, ty]) => {
+    const a = Math.random() * Math.PI * 2, r = 300 + Math.random() * 600;
+    return {
+      x: W / 2 + Math.cos(a) * r, y: H / 2 + Math.sin(a) * r * .6,
+      vx: 0, vy: 0, tx, ty,
+      size: .8 + Math.random() * 1.6,
+      phase: Math.random() * Math.PI * 2,
+      delay: (tx / W) * 1.8 + Math.random() * .6, // letters arrive left to right
+    };
+  });
+}
+
+// Light sources: the pointer (a lantern) and a wandering light when idle.
+const pointer = { x: -999, y: -999, active: false, last: -1e9 };
+const waves = [];
+let hueShift = 0, hueTarget = 0;
+
+function toCanvas(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+}
+canvas.addEventListener('pointermove', e => {
+  [pointer.x, pointer.y] = toCanvas(e); pointer.active = true; pointer.last = performance.now();
+});
+canvas.addEventListener('pointerleave', () => { pointer.active = false; });
+canvas.addEventListener('pointerdown', e => {
+  const [x, y] = toCanvas(e);
+  waves.push({ x, y, t0: performance.now() });
+  hueTarget += 70;
+  for (const p of particles) {
+    const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy) || 1;
+    const f = 28 * Math.exp(-d / 260);
+    p.vx += dx / d * f; p.vy += dy / d * f;
+  }
+});
+
+// Simulation runs on a fixed 60 fps clock; ?at=SECONDS fast-forwards (used for thumbnails).
+const STEP = 1 / 60;
+let simT = 0, acc = 0, lastNow = null;
+const lantern = () => pointer.active ? [pointer.x, pointer.y] : null;
+
+function lightsAt(t, now) {
+  const idle = !pointer.active || now - pointer.last > 2500;
+  const lights = [];
+  if (pointer.active) lights.push([pointer.x, pointer.y, 1]);
+  lights.push([W / 2 + Math.sin(t * .37) * W * .38, H / 2 + Math.sin(t * .53 + 1) * H * .3, idle ? .8 : .25]);
+  return [lights, idle];
+}
+
+function update(t) {
+  hueShift += (hueTarget - hueShift) * 0.03;
+  const L = lantern();
+  for (const p of particles) {
+    // Attraction toward the letters ramps up per particle.
+    const k = smooth(1.2 + p.delay, 4.5 + p.delay, t);
+    // Before they settle, drift in a slow flow field.
+    const ang = Math.sin(p.x * .004 + t * .4) * 2 + Math.cos(p.y * .005 - t * .3) * 2;
+    let ax = (p.tx - p.x) * .018 * k + Math.cos(ang) * .25 * (1 - k);
+    let ay = (p.ty - p.y) * .018 * k + Math.sin(ang) * .25 * (1 - k);
+    // The lantern pushes particles aside.
+    if (L) {
+      const dx = p.x - L[0], dy = p.y - L[1], d2 = dx * dx + dy * dy;
+      if (d2 < 110 * 110) { const d = Math.sqrt(d2) || 1, f = (1 - d / 110) * 2.2; ax += dx / d * f; ay += dy / d * f; }
+    }
+    p.vx = (p.vx + ax) * .9; p.vy = (p.vy + ay) * .9;
+    p.x += p.vx; p.y += p.vy;
+  }
+}
+
+function render(t, now, veil) {
+  // Trails: a translucent veil instead of a hard clear.
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = `rgba(255,255,255,${veil})`;
+  ctx.fillRect(0, 0, W, H);
+
+  const [lights, idle] = lightsAt(t, now);
+  // Self-illumination rises once the words have formed.
+  const glow = smooth(5.5, 10, t);
+  const breathe = .85 + .15 * Math.sin(t * 1.3);
+
+  ctx.globalCompositeOperation = 'multiply';
+  for (const [lx, ly, s] of lights) {
+    const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, 220);
+    g.addColorStop(0, `hsla(${(35 + hueShift) % 360},18%,88%,${.5 * s})`);
+    g.addColorStop(1, `hsla(${(35 + hueShift) % 360},18%,88%,0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(lx - 220, ly - 220, 440, 440);
+  }
+
+  for (const p of particles) {
+    // Visibility: lit by nearby light, or by its own glow once home.
+    let lit = 0;
+    for (const [lx, ly, s] of lights) {
+      const dx = p.x - lx, dy = p.y - ly;
+      lit = Math.max(lit, s * Math.exp(-(dx * dx + dy * dy) / (2 * 150 * 150)));
+    }
+    const home = Math.exp(-Math.hypot(p.tx - p.x, p.ty - p.y) / 40);
+    const twinkle = .7 + .3 * Math.sin(t * 3 + p.phase);
+    const a = Math.min(1, .03 + lit + glow * home * breathe * .8) * twinkle;
+    if (a < .02) continue;
+    const speed = Math.hypot(p.vx, p.vy);
+    const hue = (25 + (p.tx / W) * 170 + 20 * Math.sin(t * .25 + p.ty * .01) + hueShift) % 360;
+    const light = 46 - 12 * lit - Math.min(8, speed);
+    ctx.fillStyle = `hsla(${hue},${14 + 8 * lit}%,${light}%,${a})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (1 + lit * .8), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Shockwave rings.
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const w = waves[i], age = (now - w.t0) / 1000;
+    if (age > 1.4) { waves.splice(i, 1); continue; }
+    ctx.strokeStyle = `hsla(${(35 + hueShift) % 360},12%,55%,${.5 * (1 - age / 1.4)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, age * 700, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (t > 11) document.getElementById('hint').style.opacity = idle ? .6 : 0;
+}
+
+function frame(now) {
+  if (lastNow === null) lastNow = now;
+  acc += Math.min(.1, (now - lastNow) / 1000);
+  lastNow = now;
+  while (acc >= STEP) { update(simT); simT += STEP; acc -= STEP; }
+  render(simT, now, .28);
+  requestAnimationFrame(frame);
+}
+
+function begin() {
+  build();
+  const at = parseFloat(new URLSearchParams(location.search).get('at'));
+  if (at > 0) {
+    while (simT < at) { update(simT); simT += STEP; }
+    render(simT, performance.now(), 1);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Wait for the font (but not forever) before sampling the letters.
+Promise.race([
+  document.fonts.load('800 200px Urbanist'),
+  new Promise(r => setTimeout(r, 1500)),
+]).then(begin);
+</script>
+</body>
+</html>
