@@ -32,7 +32,7 @@ THUMBS = ROOT / "assets" / "thumbs"
 WORKS = ROOT / "assets" / "works"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 VIEWS = ROOT / "view"
-MARKER = "<!-- projects:end -->"
+MARKER = "<!-- projects:start -->"
 THUMB_SIZE = (600, 600)
 FIELDS = ["title", "subtitle", "date", "place", "type", "dimensions",
           "medium", "source", "link", "notes"]
@@ -189,10 +189,11 @@ def main():
     ), encoding="utf-8")
 
     # Thumbnail on the main page.
-    entry = (f'<a class="thumb" href="view/{slug}.html">'
+    # Newest first: insert right after the start marker so it lands leftmost.
+    entry = (f'\n    <a class="thumb" href="view/{slug}.html">'
              f'<img src="{html.escape(thumb.relative_to(ROOT).as_posix(), quote=True)}" '
-             f'alt="{alt}" loading="lazy"></a>\n    ')
-    INDEX.write_text(page.replace(MARKER, entry + MARKER, 1), encoding="utf-8")
+             f'alt="{alt}" loading="lazy"></a>')
+    INDEX.write_text(page.replace(MARKER, MARKER + entry, 1), encoding="utf-8")
     print(f"Added view/{slug}.html and its thumbnail to index.html")
 
 
