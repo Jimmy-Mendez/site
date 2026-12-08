@@ -12,7 +12,8 @@ Creates:
                          are screenshotted with headless Chrome, or use --thumbnail)
   view/<slug>.html       a viewer page with the large image/piece and its metadata
 and adds a thumbnail linking to the viewer page to index.html.
-Only the metadata fields you pass are shown. Requires Pillow.
+Only the metadata fields you pass are shown. Requires Pillow (and rsvg-convert
+for SVG thumbnails).
 """
 import argparse
 import html
@@ -74,7 +75,24 @@ def slugify(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "item"
 
 
+def thumb_suffix(src):
+    """Pillow can't read SVG, so SVG thumbnails are rasterized to PNG."""
+    suffix = Path(src).suffix.lower()
+    return ".png" if suffix == ".svg" else suffix
+
+
 def make_thumbnail(src, dest):
+    if Path(src).suffix.lower() == ".svg":
+        if not shutil.which("rsvg-convert"):
+            sys.exit("error: SVG thumbnails need rsvg-convert (brew install librsvg), "
+                     "or pass --thumbnail with a raster image")
+        with tempfile.TemporaryDirectory() as tmp:
+            png = Path(tmp) / "svg.png"
+            subprocess.run(["rsvg-convert", "--unlimited", "--keep-aspect-ratio",
+                            "-w", str(THUMB_SIZE[0]), "-h", str(THUMB_SIZE[1]),
+                            "-o", str(png), str(src)], check=True)
+            make_thumbnail(png, dest)
+        return
     with Image.open(src) as im:
         if getattr(im, "is_animated", False):
             frames, durations = [], []
@@ -153,13 +171,13 @@ def main():
     THUMBS.mkdir(parents=True, exist_ok=True)
     if args.thumbnail:
         tsrc = Path(args.thumbnail).expanduser()
-        thumb = THUMBS / f"{slug}{tsrc.suffix.lower()}"
+        thumb = THUMBS / f"{slug}{thumb_suffix(tsrc)}"
         make_thumbnail(tsrc, thumb)
     elif is_html:
         thumb = THUMBS / f"{slug}.png"
         screenshot(image, thumb, fw, fh, args.at)
     else:
-        thumb = THUMBS / f"{slug}{src.suffix.lower()}"
+        thumb = THUMBS / f"{slug}{thumb_suffix(src)}"
         make_thumbnail(image, thumb)
 
     # Viewer page with the metadata that was provided.
