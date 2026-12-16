@@ -8,7 +8,7 @@ Usage:
 Creates:
   assets/images/<file>   the original image (copied in unless already in the repo)
   assets/works/<file>    the original HTML piece (same)
-  assets/thumbs/<slug>   a downscaled thumbnail (gifs stay animated; HTML pieces
+  assets/thumbs/<slug>   a downscaled WebP thumbnail (gifs stay animated; HTML pieces
                          are screenshotted with headless Chrome, or use --thumbnail)
   view/<slug>.html       a viewer page with the large image/piece and its metadata
 and adds a thumbnail linking to the viewer page to index.html.
@@ -76,9 +76,8 @@ def slugify(text):
 
 
 def thumb_suffix(src):
-    """Pillow can't read SVG, so SVG thumbnails are rasterized to PNG."""
-    suffix = Path(src).suffix.lower()
-    return ".png" if suffix == ".svg" else suffix
+    """Animated GIFs keep their format; everything else becomes a small WebP."""
+    return ".gif" if Path(src).suffix.lower() == ".gif" else ".webp"
 
 
 def make_thumbnail(src, dest):
@@ -106,7 +105,9 @@ def make_thumbnail(src, dest):
                            disposal=2, optimize=True)
         else:
             im.thumbnail(THUMB_SIZE)
-            im.save(dest)
+            if im.mode not in ("RGB", "RGBA"):
+                im = im.convert("RGBA" if "A" in im.getbands() or "transparency" in im.info else "RGB")
+            im.save(dest, quality=82, method=6)
 
 
 def screenshot(page, dest, width, height, at):
@@ -174,7 +175,7 @@ def main():
         thumb = THUMBS / f"{slug}{thumb_suffix(tsrc)}"
         make_thumbnail(tsrc, thumb)
     elif is_html:
-        thumb = THUMBS / f"{slug}.png"
+        thumb = THUMBS / f"{slug}.webp"
         screenshot(image, thumb, fw, fh, args.at)
     else:
         thumb = THUMBS / f"{slug}{thumb_suffix(src)}"

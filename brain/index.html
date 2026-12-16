@@ -24,24 +24,26 @@
   .dot span{position:absolute;left:20px;top:50%;transform:translateY(-50%);white-space:nowrap;font-size:12px;line-height:1.35;color:#000;background:rgba(255,255,255,.92);padding:3px 7px;border-radius:3px;opacity:0;pointer-events:none;transition:opacity .12s}
   .dot span small{display:block;color:#888;font-size:11px}
   .dot:hover span,.dot:focus-visible span{opacity:1}
-  #msg{position:fixed;inset:0;display:grid;place-items:center;color:#666;font-size:14px;pointer-events:none;text-align:center;padding:24px}
+  #msg{position:fixed;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;color:#666;font-size:14px;pointer-events:none;text-align:center;padding:24px}
+  #msg img{width:96px;height:auto;image-rendering:pixelated}
+  #bar{width:96px;height:2px;background:#eee}#bar i{display:block;height:100%;width:0;background:#888;transition:width .15s}
 </style>
 </head>
 <body>
 <canvas id="c" tabindex="0" aria-label="3D model of my brain from MRI. Drag or use the arrow keys to rotate, scroll or plus and minus to zoom. Dots are posts; tab to them."></canvas>
 <a class="back" href="../">&larr; back</a>
 <div id="dots"></div>
-<div id="msg">loading…</div>
+<div id="msg" role="status"><img src="../assets/brain-pixel.png" alt=""><div id="bar"><i></i></div><span class="sr" style="position:absolute;clip:rect(0 0 0 0)">loading</span></div>
 <div id="ui">
   <label for="cx">cut side</label><input id="cx" type="range" min="0" max="1" step="0.002" value="0">
   <label for="cy">cut front</label><input id="cy" type="range" min="0" max="1" step="0.002" value="0">
   <label for="cz">cut top</label><input id="cz" type="range" min="0" max="1" step="0.002" value="0">
   <button id="spin" aria-pressed="true">pause</button><button id="reset">reset</button>
 </div>
-<script src="volume.js"></script>
 <script src="posts.js"></script>
 <script>
-const D=window.BRAIN,POSTS=window.POSTS||[];
+const D={w:159,h:213,d:177,cols:14},POSTS=window.POSTS||[];
+const FILES=['density','t2','t1','swi'];
 const VS=`#version 300 es
 in vec2 p;out vec2 q;void main(){q=p;gl_Position=vec4(p,0,1);}`;
 const FS=`#version 300 es
@@ -103,7 +105,7 @@ void main(){
   o=vec4(pow(col,vec3(1./2.2)),1);
 }`;
 const $=i=>document.getElementById(i),cv=$('c');
-const fail=m=>{$('msg').style.display='grid';$('msg').textContent=m;};
+const fail=m=>{$('msg').style.display='flex';$('msg').textContent=m;};
 const gl=cv.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true});
 let yaw=-2.2,pitch=.28,zoom=1.08,spin=!matchMedia('(prefers-reduced-motion: reduce)').matches,dirty=true,moving=0;
 const Q=new URLSearchParams(location.search);
@@ -112,9 +114,20 @@ for(const k of['cx','cy','cz'])if(Q.has(k))$(k).value=Q.get(k);
 (async()=>{
   if(!gl)return fail('This viewer needs WebGL 2, which this browser does not provide.');
   const {w,h,d,cols}=D,vol=new Uint8Array(w*h*d*4);
+  // the four scan volumes are stored as slice atlases (WebP), fetched in parallel with a progress bar
+  const got=[0,0,0,0],tot=[4e5,4e5,4e5,4e5],bar=document.querySelector('#bar i');
+  const prog=()=>{bar.style.width=Math.min(100,100*got.reduce((a,b)=>a+b)/tot.reduce((a,b)=>a+b))+'%'};
+  const load=async(n,k)=>{const u='volume/'+n+'.webp';
+    try{const res=await fetch(u);if(!res.ok)throw Error(u);
+      tot[k]=+res.headers.get('content-length')||tot[k];
+      const rd=res.body.getReader(),parts=[];
+      for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got[k]+=value.length;prog()}
+      return await createImageBitmap(new Blob(parts,{type:'image/webp'}),{colorSpaceConversion:'none'});
+    }catch(e){if(location.protocol==='file:')throw Error('browsers block reading the scan from a local file. Run "python3 -m http.server" in the site folder and open http://localhost:8000/brain/');throw e}
+  };
+  const ims=await Promise.all(FILES.map(load));
   for(let k=0;k<4;k++){
-    const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(Error('image data'));im.src='data:image/jpeg;base64,'+D.img[k]});
-    const c=document.createElement('canvas');c.width=im.width;c.height=im.height;
+    const im=ims[k],c=document.createElement('canvas');c.width=im.width;c.height=im.height;
     const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0);
     const px=x.getImageData(0,0,c.width,c.height).data;
     for(let z=0;z<d;z++){const ox=(z%cols)*w,oy=(z/cols|0)*h;
