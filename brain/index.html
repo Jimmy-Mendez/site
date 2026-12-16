@@ -155,7 +155,7 @@ for(const k of['cx','cy','cz'])if(Q.has(k))$(k).value=Q.get(k);
   const DIST=520,thr=.45*255,c0=[w/2,h/2,d/2];
   const den=(x,y,z)=>{x=x|0;y=y|0;z=z|0;return x<0||y<0||z<0||x>=w||y>=h||z>=d?0:vol[((z*h+y)*w+x)*4]};
   const dots=POSTS.map(p=>{
-    const a=document.createElement('a');a.className='dot';a.href='posts/'+encodeURIComponent(p.slug)+'.html';
+    const a=document.createElement('a');a.className='dot';a.href='brain_posts/'+encodeURIComponent(p.slug)+'.html';
     const s=document.createElement('span');s.textContent=p.title||p.date;
     if(p.title){const sm=document.createElement('small');sm.textContent=p.date+(p.time?', '+p.time:'');s.append(sm)}
     a.append(s);a.setAttribute('aria-label',(p.title?p.title+', ':'')+p.date);
