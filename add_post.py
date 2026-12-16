@@ -5,12 +5,13 @@ Usage:
   python3 add_post.py path/to/post.txt
   python3 add_post.py path/to/post.txt --title "Some title"
 
-Creates brain/posts/<slug>.html with the date, time, optional title and the text
+Creates brain/brain_posts/<slug>.html with the date, time, optional title and the text
 (blank lines separate paragraphs), and adds the post to brain/posts.js.
 Each new post goes one layer deeper into the brain than the last (surface, then
 deeper bands, wrapping back to the surface after the deepest), at a random spot
 in that layer, kept away from earlier dots where possible.
 """
+
 import argparse
 import html
 import json
@@ -67,20 +68,24 @@ def load_posts():
     text = POSTS_JS.read_text(encoding="utf-8").strip()
     if not text.startswith(PREFIX):
         sys.exit(f"error: {POSTS_JS.relative_to(ROOT)} doesn't start with {PREFIX!r}")
-    return json.loads(text[len(PREFIX):].rstrip(";"))
+    return json.loads(text[len(PREFIX) :].rstrip(";"))
 
 
 def pick_spot(layer, posts):
     points = layer["points"]
     taken = [p["p"] for p in posts]
-    far = [q for q in points
-           if all(sum((a - b) ** 2 for a, b in zip(q, t)) >= MIN_GAP ** 2 for t in taken)]
+    far = [
+        q
+        for q in points
+        if all(sum((a - b) ** 2 for a, b in zip(q, t)) >= MIN_GAP**2 for t in taken)
+    ]
     return random.choice(far or points)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("text", help="path to a text file with the post")
     parser.add_argument("--title", help="optional title")
     args = parser.parse_args()
@@ -108,23 +113,39 @@ def main():
     spot = pick_spot(layers[layer_index], posts)
 
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    body = "\n".join("    <p>" + html.escape(p).replace("\n", "<br>\n") + "</p>"
-                     for p in paragraphs)
+    body = "\n".join(
+        "    <p>" + html.escape(p).replace("\n", "<br>\n") + "</p>" for p in paragraphs
+    )
     POSTS_DIR.mkdir(parents=True, exist_ok=True)
-    (POSTS_DIR / f"{slug}.html").write_text(PAGE.format(
-        title=html.escape(title or date),
-        heading=f"    <h1>{html.escape(title)}</h1>\n" if title else "",
-        when=f"{date}, {time}",
-        body=body,
-    ), encoding="utf-8")
+    (POSTS_DIR / f"{slug}.html").write_text(
+        PAGE.format(
+            title=html.escape(title or date),
+            heading=f"    <h1>{html.escape(title)}</h1>\n" if title else "",
+            when=f"{date}, {time}",
+            body=body,
+        ),
+        encoding="utf-8",
+    )
 
-    posts.append({"slug": slug, "title": title, "date": date, "time": time,
-                  "layer": layer_index, "p": spot})
-    POSTS_JS.write_text(PREFIX + json.dumps(posts, indent=1, ensure_ascii=False) + ";\n",
-                        encoding="utf-8")
+    posts.append(
+        {
+            "slug": slug,
+            "title": title,
+            "date": date,
+            "time": time,
+            "layer": layer_index,
+            "p": spot,
+        }
+    )
+    POSTS_JS.write_text(
+        PREFIX + json.dumps(posts, indent=1, ensure_ascii=False) + ";\n",
+        encoding="utf-8",
+    )
     depth = layers[layer_index]["mm"]
-    print(f"Added brain/posts/{slug}.html in layer {layer_index + 1} of {len(layers)} "
-          f"({depth[0]}-{depth[1]} mm deep)")
+    print(
+        f"Added brain/brain_posts/{slug}.html in layer {layer_index + 1} of {len(layers)} "
+        f"({depth[0]}-{depth[1]} mm deep)"
+    )
 
 
 if __name__ == "__main__":
