@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>brain</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#fff;color:#000;font-family:'Urbanist',system-ui,sans-serif;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}
+  canvas:active{cursor:grabbing}
+  #ui{position:fixed;left:16px;bottom:16px;font-size:13px;color:#555;display:grid;grid-template-columns:auto 150px;gap:8px 12px;align-items:center}
+  #ui input,#ui select{width:100%;margin:0;accent-color:#333;font:inherit;color:inherit;box-sizing:border-box}
+  #ui button{font:inherit;color:inherit;background:none;border:1px solid #bbb;border-radius:4px;padding:4px 8px;cursor:pointer}
+  .back{position:fixed;left:16px;top:16px;color:#888;font-size:12px;text-decoration:none;z-index:2}
+  #dots{position:fixed;inset:0;pointer-events:none}
+  .dot{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;padding:0;border:0;background:none;cursor:pointer;pointer-events:auto;text-decoration:none}
+  .dot::before{content:'';position:absolute;inset:6px;border-radius:50%;background:#111;box-shadow:0 0 0 2px #fff,0 1px 4px rgba(0,0,0,.35);transition:transform .12s}
+  .dot.hidden-behind::before{background:#111;opacity:.45;box-shadow:0 0 0 1.5px rgba(255,255,255,.7);transform:scale(.8)}
+  .dot:hover::before,.dot:focus-visible::before{transform:scale(1.35);opacity:1}
+  .dot:focus-visible{outline:none}.dot:focus-visible::before{box-shadow:0 0 0 2px #fff,0 0 0 4px #111}
+  .dot span{position:absolute;left:20px;top:50%;transform:translateY(-50%);white-space:nowrap;font-size:12px;line-height:1.35;color:#000;background:rgba(255,255,255,.92);padding:3px 7px;border-radius:3px;opacity:0;pointer-events:none;transition:opacity .12s}
+  .dot span small{display:block;color:#888;font-size:11px}
+  .dot:hover span,.dot:focus-visible span{opacity:1}
+  #msg{position:fixed;inset:0;display:grid;place-items:center;color:#666;font-size:14px;pointer-events:none;text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="3D model of my brain from MRI. Drag or use the arrow keys to rotate, scroll or plus and minus to zoom. Dots are posts; tab to them."></canvas>
+<a class="back" href="../">&larr; back</a>
+<div id="dots"></div>
+<div id="msg">loading…</div>
+<div id="ui">
+  <label for="cx">cut side</label><input id="cx" type="range" min="0" max="1" step="0.002" value="0">
+  <label for="cy">cut front</label><input id="cy" type="range" min="0" max="1" step="0.002" value="0">
+  <label for="cz">cut top</label><input id="cz" type="range" min="0" max="1" step="0.002" value="0">
+  <button id="spin" aria-pressed="true">pause</button><button id="reset">reset</button>
+</div>
+<script src="volume.js"></script>
+<script src="posts.js"></script>
+<script>
+const D=window.BRAIN,POSTS=window.POSTS||[];
+const VS=`#version 300 es
+in vec2 p;out vec2 q;void main(){q=p;gl_Position=vec4(p,0,1);}`;
+const FS=`#version 300 es
+precision highp float;precision highp sampler3D;
+in vec2 q;out vec4 o;
+uniform sampler3D V;uniform vec3 dim,clipLo,clipHi;uniform mat3 rot;uniform vec2 asp;uniform float zoom;
+const float T=.45;
+float den(vec3 p){return textureLod(V,p/dim,0.).r;}
+float lodd(vec3 p,float l){return textureLod(V,p/dim,l).r;}
+vec3 grad(vec3 p){vec2 e=vec2(1.1,0);return vec3(den(p+e.xyy)-den(p-e.xyy),den(p+e.yxy)-den(p-e.yxy),den(p+e.yyx)-den(p-e.yyx));}
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+// scan brightness -> dark wine, pink, pale cream
+vec3 flesh(float v){
+  vec3 a=vec3(.17,.04,.07),b=vec3(.58,.25,.27),c=vec3(.89,.62,.58),d=vec3(1.,.94,.89);
+  return lin(v<.33?mix(a,b,v/.33):v<.66?mix(b,c,(v-.33)/.33):mix(c,d,(v-.66)/.34));
+}
+float scan(vec3 p,float l){return textureLod(V,p/dim,l).b;}
+void main(){
+  vec3 c=dim*.5; float D=520.;
+  vec3 ro=rot*vec3(0,0,D)+c, rd=normalize(rot*vec3(q*asp*zoom,-D));
+  vec3 a=(clipLo-ro)/rd,b=(clipHi-ro)/rd,mn=min(a,b),mx=max(a,b);
+  float t0=max(max(mn.x,mn.y),mn.z),t1=min(min(mx.x,mx.y),mx.z);
+  vec3 bg=vec3(1);
+  if(t1<=max(t0,0.)){o=vec4(bg,1);return;}
+  vec3 p=ro+rd*(t0+.01);
+  vec4 s=textureLod(V,p/dim,0.);
+  vec3 L=normalize(rot*vec3(-.45,.75,.6)),L2=normalize(rot*vec3(.8,-.1,.5)),vd=-rd;
+  if(s.g>.035){ // entered through a cut plane inside the brain: show the scan
+    float v;
+    if(mn.z>=mn.x&&mn.z>=mn.y)v=clamp((s.g-.1)/.68,0.,1.);       // top cut: T2
+    else if(mn.x>=mn.y)v=clamp((s.b-.08)/.62,0.,1.);              // side cut: T1
+    else v=clamp((s.a-.15)/.65,0.,1.);                             // front cut: SWI (veins)
+    o=vec4(pow(flesh(v),vec3(1./2.2)),1);return;
+  }
+  float t=t0,st=.9,pr=0.;bool hit=false;
+  for(int i=0;i<600;i++){
+    t+=st;if(t>t1)break;
+    float d=den(ro+rd*t);
+    if(d>T){float lo=t-st,hi=t;for(int k=0;k<6;k++){float m=.5*(lo+hi);if(den(ro+rd*m)>T)hi=m;else lo=m;}t=hi;hit=true;break;}
+  }
+  if(!hit){o=vec4(bg,1);return;}
+  p=ro+rd*t;
+  vec3 g=grad(p);
+  vec3 n=-normalize(g+1e-5);
+  // ambient occlusion from blurred copies of the volume
+  float ao=0.;ao+=lodd(p+n*2.,1.)*.9;ao+=lodd(p+n*4.,2.)*1.;ao+=lodd(p+n*8.,3.)*.8;
+  ao=exp(-1.55*ao);
+  float sh=1.;for(int i=1;i<14;i++){vec3 r=p+n*1.5+L*float(i)*1.8;if(any(lessThan(r,clipLo))||any(greaterThan(r,clipHi)))break;sh*=1.-.33*smoothstep(.3,.6,den(r));}
+  float df=max(dot(n,L),0.)*mix(.25,1.,sh),d2=max(dot(n,L2),0.);
+  vec3 h=normalize(L+vd);float sp=pow(max(dot(n,h),0.),38.)*.16*sh;
+  // shade from the scan itself, averaged over the tissue just under the surface
+  float v=0.,wt=0.;
+  for(int i=1;i<=4;i++){vec3 r=p-n*(float(i)*1.1+.4);float w=smoothstep(.35,.7,den(r))+.02;v+=w*scan(r,.5);wt+=w;}
+  v/=wt;
+  v=(v-.30)/.32;
+  vec3 alb=flesh(clamp(.2+.68*v,.12,.97))*mix(.72,1.,smoothstep(.25,.85,ao));
+  vec3 col=alb*(ao*.62+df*1.05*mix(.6,1.,ao)+d2*.2*ao)+sp;
+  col=col/(1.+.18*col);
+  o=vec4(pow(col,vec3(1./2.2)),1);
+}`;
+const $=i=>document.getElementById(i),cv=$('c');
+const fail=m=>{$('msg').style.display='grid';$('msg').textContent=m;};
+const gl=cv.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true});
+let yaw=-2.2,pitch=.28,zoom=1.08,spin=!matchMedia('(prefers-reduced-motion: reduce)').matches,dirty=true,moving=0;
+const Q=new URLSearchParams(location.search);
+if(Q.has('yaw')){yaw=+Q.get('yaw');spin=false}if(Q.has('pitch'))pitch=+Q.get('pitch');
+for(const k of['cx','cy','cz'])if(Q.has(k))$(k).value=Q.get(k);
+(async()=>{
+  if(!gl)return fail('This viewer needs WebGL 2, which this browser does not provide.');
+  const {w,h,d,cols}=D,vol=new Uint8Array(w*h*d*4);
+  for(let k=0;k<4;k++){
+    const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(Error('image data'));im.src='data:image/jpeg;base64,'+D.img[k]});
+    const c=document.createElement('canvas');c.width=im.width;c.height=im.height;
+    const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0);
+    const px=x.getImageData(0,0,c.width,c.height).data;
+    for(let z=0;z<d;z++){const ox=(z%cols)*w,oy=(z/cols|0)*h;
+      for(let y=0;y<h;y++){let s=((oy+y)*c.width+ox)*4,t=(z*h+y)*w*4+k;for(let i=0;i<w;i++,s+=4,t+=4)vol[t]=px[s];}}
+  }
+  const pg=gl.createProgram();
+  for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
+    if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))return fail(gl.getShaderInfoLog(o));gl.attachShader(pg,o);}
+  gl.linkProgram(pg);gl.useProgram(pg);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const l=gl.getAttribLocation(pg,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
+  gl.bindTexture(gl.TEXTURE_3D,gl.createTexture());
+  gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,w,h,d,0,gl.RGBA,gl.UNSIGNED_BYTE,vol);
+  gl.generateMipmap(gl.TEXTURE_3D);
+  for(const a of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T,gl.TEXTURE_WRAP_R])gl.texParameteri(gl.TEXTURE_3D,a,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  const U=n=>gl.getUniformLocation(pg,n),u={};for(const n of['dim','clipLo','clipHi','rot','asp','zoom'])u[n]=U(n);
+  let last=0;
+  const frame=now=>{
+    requestAnimationFrame(frame);const dt=Math.min(now-last,60);last=now;
+    if(spin&&!drag&&!hover){yaw+=dt*.00025;dirty=true}
+    const fast=spin||drag,r=Math.min(devicePixelRatio||1,fast?1.25:2),W=innerWidth*r|0,H=innerHeight*r|0;
+    if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;dirty=true}
+    if(!dirty)return;dirty=false;
+    gl.viewport(0,0,W,H);
+    // volume axes: x = towards patient left, y = posterior, z = up
+    const cp=Math.cos(pitch),sp=Math.sin(pitch),cy=Math.cos(yaw),sy=Math.sin(yaw);
+    const f=[sy*cp,-cy*cp,sp],rt=[cy,sy,0],up=[f[1]*rt[2]-f[2]*rt[1],f[2]*rt[0]-f[0]*rt[2],f[0]*rt[1]-f[1]*rt[0]];
+    gl.uniformMatrix3fv(u.rot,false,[...rt,...up,...f]);
+    gl.uniform3f(u.dim,w,h,d);
+    const e=.5;gl.uniform3f(u.clipLo,e,e+(h-2*e)*$('cy').value,e);
+    gl.uniform3f(u.clipHi,e+(w-2*e)*(1-$('cx').value),h-e,e+(d-2*e)*(1-$('cz').value));
+    const m=Math.min(W,H),k=128;gl.uniform2f(u.asp,W/m*k,H/m*k);gl.uniform1f(u.zoom,zoom);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    placeDots(rt,up,f,[e,e+(h-2*e)*$('cy').value,e],[e+(w-2*e)*(1-$('cx').value),h-e,e+(d-2*e)*(1-$('cz').value)],W/m*k*zoom,H/m*k*zoom);
+  };
+  // post dots: projected with the same camera as the shader; faded when tissue is in front of them
+  const DIST=520,thr=.45*255,c0=[w/2,h/2,d/2];
+  const den=(x,y,z)=>{x=x|0;y=y|0;z=z|0;return x<0||y<0||z<0||x>=w||y>=h||z>=d?0:vol[((z*h+y)*w+x)*4]};
+  const dots=POSTS.map(p=>{
+    const a=document.createElement('a');a.className='dot';a.href='posts/'+encodeURIComponent(p.slug)+'.html';
+    const s=document.createElement('span');s.textContent=p.title||p.date;
+    if(p.title){const sm=document.createElement('small');sm.textContent=p.date+(p.time?', '+p.time:'');s.append(sm)}
+    a.append(s);a.setAttribute('aria-label',(p.title?p.title+', ':'')+p.date);
+    a.onmouseenter=a.onfocus=()=>hover=true;a.onmouseleave=a.onblur=()=>{hover=false};
+    $('dots').append(a);return{el:a,p:p.p};
+  });
+  function placeDots(rt,up,f,lo,hi,sx,sy){
+    const ro=[f[0]*DIST+c0[0],f[1]*DIST+c0[1],f[2]*DIST+c0[2]];
+    for(const{el,p}of dots){
+      const P=[p[0]+.5,p[1]+.5,p[2]+.5];
+      if(P.some((v,i)=>v<lo[i]||v>hi[i])){el.style.display='none';continue}
+      const r=[P[0]-ro[0],P[1]-ro[1],P[2]-ro[2]],vz=-(r[0]*f[0]+r[1]*f[1]+r[2]*f[2]);
+      const qx=(r[0]*rt[0]+r[1]*rt[1]+r[2]*rt[2])*DIST/vz/sx,qy=(r[0]*up[0]+r[1]*up[1]+r[2]*up[2])*DIST/vz/sy;
+      // march from the camera to the dot through the visible (uncut) part of the volume
+      const L=Math.hypot(...r),dir=r.map(v=>v/L);let blocked=false;
+      for(let t=0;t<L-5;t+=1){const x=ro[0]+dir[0]*t,y=ro[1]+dir[1]*t,z=ro[2]+dir[2]*t;
+        if(x<lo[0]||y<lo[1]||z<lo[2]||x>hi[0]||y>hi[1]||z>hi[2])continue;
+        if(den(x,y,z)>thr){blocked=true;break}}
+      el.style.display='';el.classList.toggle('hidden-behind',blocked);
+      el.style.transform=`translate(${(qx*.5+.5)*innerWidth}px,${(.5-qy*.5)*innerHeight}px)`;
+      el.style.zIndex=blocked?1:2;
+    }
+  }
+  $('msg').style.display='none';requestAnimationFrame(frame);
+})().catch(e=>fail('Could not load the scan: '+e.message));
+let drag=false,hover=false;const pts=new Map();let pd=0;
+const lab=()=>{$('spin').textContent=spin?'pause':'spin';$('spin').setAttribute('aria-pressed',spin);dirty=true};lab();
+const cz=z=>{zoom=Math.max(.3,Math.min(2.5,z));dirty=true};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);drag=true;pd=0};
+cv.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;
+  if(pts.size===1){yaw-=(e.clientX-o[0])*.007;pitch=Math.max(-1.55,Math.min(1.55,pitch+(e.clientY-o[1])*.007));dirty=true}
+  pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2){const[a,b]=[...pts.values()],n=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)cz(zoom*pd/n);pd=n}};
+cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);drag=pts.size>0;pd=0;dirty=true};
+cv.addEventListener('wheel',e=>{e.preventDefault();cz(zoom*Math.exp(e.deltaY*.001))},{passive:false});
+cv.onkeydown=e=>{const k=e.key;if(k==='ArrowLeft')yaw+=.1;else if(k==='ArrowRight')yaw-=.1;else if(k==='ArrowUp')pitch=Math.max(-1.55,pitch-.1);else if(k==='ArrowDown')pitch=Math.min(1.55,pitch+.1);else if(k==='+'||k==='=')cz(zoom*.9);else if(k==='-')cz(zoom*1.1);else return;e.preventDefault();dirty=true};
+for(const k of['cx','cy','cz'])$(k).oninput=()=>dirty=true;
+$('spin').onclick=()=>{spin=!spin;lab()};
+$('reset').onclick=()=>{yaw=-2.2;pitch=.28;zoom=1.08;for(const k of['cx','cy','cz'])$(k).value=0;dirty=true};
+</script>
+</body>
+</html>
