@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 BRAIN = ROOT / "brain"
-POSTS_DIR = BRAIN / "posts"
+POSTS_DIR = BRAIN / "brain_posts"  # not "posts": .gitignore ignores every posts/ folder
 POSTS_JS = BRAIN / "posts.js"
 LAYERS = BRAIN / "layers.json"
 PREFIX = "window.POSTS = "
